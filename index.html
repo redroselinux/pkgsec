@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>PkgSec</title>
+        <style>
+            * {
+                box-sizing: border-box;
+                margin: 0;
+                padding: 0;
+            }
+            body {
+                background: #0e0e0e;
+                color: #d4d4d4;
+                font-family: monospace;
+                min-height: 100vh;
+                display: flex;
+                flex-direction: column;
+            }
+            .hero {
+                text-align: center;
+                padding: 6rem 2rem;
+                border-bottom: 1px solid #1a1a1a;
+            }
+            h1 {
+                color: #e85d5d;
+                font-size: 3.5rem;
+                margin-bottom: 0.5rem;
+                font-weight: normal;
+                letter-spacing: 0.05em;
+            }
+            .subtitle {
+                color: #888;
+                font-size: 1rem;
+                margin-bottom: 0;
+                font-weight: normal;
+            }
+            .content {
+                flex: 1;
+                padding: 2rem;
+                max-width: 1200px;
+                margin: 0 auto;
+                width: 100%;
+            }
+            input {
+                background: #1a1a1a;
+                border: 1px solid #333;
+                color: #d4d4d4;
+                padding: 0.75rem 1rem;
+                font-family: monospace;
+                font-size: 0.9rem;
+                width: 100%;
+                outline: none;
+                margin-bottom: 1.5rem;
+            }
+            input:focus {
+                border-color: #555;
+            }
+            table {
+                width: 100%;
+                border-collapse: collapse;
+                font-size: 0.85rem;
+            }
+            th {
+                text-align: left;
+                padding: 0.4rem 0.75rem;
+                color: #666;
+                border-bottom: 1px solid #222;
+                font-weight: normal;
+            }
+            td {
+                padding: 0.4rem 0.75rem;
+                border-bottom: 1px solid #1a1a1a;
+                vertical-align: top;
+            }
+            tr:hover td {
+                background: #141414;
+            }
+            .badge {
+                display: inline-block;
+                padding: 0.15rem 0.5rem;
+                font-size: 0.75rem;
+                font-weight: bold;
+            }
+            .badge.critical {
+                background: #3b0000;
+                color: #e85d5d;
+            }
+            .badge.advisory {
+                background: #2a1e00;
+                color: #d4a017;
+            }
+            .badge.low {
+                background: #0d1f0d;
+                color: #6abf69;
+            }
+            .pkg {
+                color: #7ec8e3;
+            }
+            .note {
+                color: #888;
+            }
+            .note a {
+                color: #a78bfa;
+                text-decoration: none;
+            }
+            .note a:hover {
+                text-decoration: underline;
+            }
+            .empty {
+                color: #444;
+                padding: 2rem 0.75rem;
+            }
+            #count {
+                color: #666;
+                font-size: 0.8rem;
+                margin-bottom: 1rem;
+            }
+            @media (max-width: 768px) {
+                .hero {
+                    padding: 4rem 2rem;
+                }
+                h1 {
+                    font-size: 2.5rem;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <div class="hero">
+            <h1>PkgSec</h1>
+            <p class="subtitle">
+                A list of unsafe Linux packages, made by Redrose Linux
+            </p>
+        </div>
+
+        <div class="content">
+            <input
+                type="text"
+                id="search"
+                placeholder="search package name..."
+                oninput="filter()"
+            />
+            <div id="count"></div>
+
+            <table>
+                <thead>
+                    <tr>
+                        <th>status</th>
+                        <th>package</th>
+                        <th>note</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody"></tbody>
+            </table>
+        </div>
+
+        <script>
+            let all = [];
+
+            function linkify(text) {
+                return text.replace(
+                    /(https?:\/\/\S+)/g,
+                    '<a href="$1" target="_blank">$1</a>',
+                );
+            }
+
+            async function load() {
+                try {
+                    const res = await fetch(location.origin + "/pkgsec.txt");
+                    const text = await res.text();
+                    all = [];
+                    for (const line of text.split("\n")) {
+                        const t = line.trim();
+                        if (!t || t.startsWith("#")) continue;
+                        const parts = t.split(/\s+/);
+                        if (parts.length < 2) continue;
+                        const [status, pkg, ...noteParts] = parts;
+                        const m = pkg.match(
+                            /^([a-zA-Z0-9._+-]+?)([<>=!]+.+)?$/,
+                        );
+                        all.push({
+                            status,
+                            package: m?.[1] ?? pkg,
+                            constraint: m?.[2] ?? "",
+                            note: noteParts.join(" "),
+                        });
+                    }
+                    filter();
+                } catch (e) {
+                    document.getElementById("tbody").innerHTML =
+                        `<tr><td colspan="3" class="empty">failed to load pkgsec.txt: ${e.message}</td></tr>`;
+                }
+            }
+
+            function filter() {
+                const q = document.getElementById("search").value.toLowerCase();
+                const rows = q
+                    ? all.filter(
+                          (r) =>
+                              r.package.includes(q) ||
+                              r.note.toLowerCase().includes(q),
+                      )
+                    : all;
+                document.getElementById("count").textContent =
+                    rows.length +
+                    " advisor" +
+                    (rows.length === 1 ? "y" : "ies");
+                const tbody = document.getElementById("tbody");
+                if (!rows.length) {
+                    tbody.innerHTML = `<tr><td colspan="3" class="empty">no results</td></tr>`;
+                    return;
+                }
+                tbody.innerHTML = rows
+                    .map(
+                        (r) => `
+    <tr>
+      <td><span class="badge ${r.status}">${r.status}</span></td>
+      <td class="pkg">${r.package}<span style="color:#555">${r.constraint}</span></td>
+      <td class="note">${linkify(r.note)}</td>
+    </tr>`,
+                    )
+                    .join("");
+            }
+
+            load();
+        </script>
+    </body>
+</html>
