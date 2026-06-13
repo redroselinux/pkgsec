@@ -1,0 +1,2 @@
+# status  package                        extra note
+critical  linux<7.0                      https://copy.fail/
